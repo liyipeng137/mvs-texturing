@@ -143,6 +143,7 @@ local_seam_leveling(UniGraph const & graph, mve::TriangleMesh::ConstPtr mesh,
         }
 
         for (EdgeProjectionInfo const & edge_projection_info : edge_projection_infos[i]) {
+            if (texture_patches->at(edge_projection_info.texture_patch_id)->get_label() == 0) continue;
             Line line;
             line.from = edge_projection_info.p1 + math::Vec2f(0.5f, 0.5f);
             line.to = edge_projection_info.p2 + math::Vec2f(0.5f, 0.5f);
@@ -168,6 +169,7 @@ local_seam_leveling(UniGraph const & graph, mve::TriangleMesh::ConstPtr mesh,
         vertex_colors[i] = color_accum.normalized();
 
         for (VertexProjectionInfo const & projection_info : projection_infos) {
+            if (texture_patches->at(projection_info.texture_patch_id)->get_label() == 0) continue;
             Pixel pixel;
             pixel.pos = math::Vec2i(projection_info.projection + math::Vec2f(0.5f, 0.5f));
             pixel.color = &vertex_colors[i];
@@ -179,6 +181,12 @@ local_seam_leveling(UniGraph const & graph, mve::TriangleMesh::ConstPtr mesh,
     #pragma omp parallel for schedule(dynamic)
     for (std::size_t i = 0; i < texture_patches->size(); ++i) {
         TexturePatch::Ptr texture_patch = texture_patches->at(i);
+        if (texture_patch->get_label() == 0) {
+            // Its final colours come from the surface fill during baking.
+            texture_patch->release_blending_mask();
+            texture_patch_counter.inc();
+            continue;
+        }
         mve::FloatImage::Ptr image = texture_patch->get_image()->duplicate();
 
         /* Apply colors. */
@@ -192,11 +200,7 @@ local_seam_leveling(UniGraph const & graph, mve::TriangleMesh::ConstPtr mesh,
 
         texture_patch_counter.progress<SIMPLE>();
 
-        /* Only alter a small strip of texture patches originating from input images. */
-        if (texture_patch->get_label() != 0) {
-            texture_patch->prepare_blending_mask(STRIP_SIZE);
-        }
-
+        texture_patch->prepare_blending_mask(STRIP_SIZE);
         texture_patch->blend(image);
         texture_patch->release_blending_mask();
         texture_patch_counter.inc();

@@ -20,7 +20,7 @@ The code and the build system have the following prerequisites:
 - git
 - make
 - gcc (>= 5.0.0) or a compatible compiler
-- libpng, libjpg, libtiff, libtbb
+- libpng (>= 1.6), libjpg, libtiff, libtbb
 
 
 Furthermore the build system automatically downloads and compiles the following
@@ -57,13 +57,64 @@ this better, you can also tell us.
 Execution
 --------------------------------------------------------------------------------
 
-As input our algorithm requires a triangulated 3D model and images that are
-registered against this model. One way to obtain this is to:
-*   import images, infer camera parameters, reconstruct depth maps and fuse these depth maps into a combined 3d model
-    using the applications from the [Multi-View Environment](https://github.com/simonfuhrmann/mve).
+The inputs are registered photographs and a triangle PLY in the same world
+coordinate system. Create the output directory and pass an output prefix
+without an extension. The result is an OBJ, an MTL and one or more PNG maps.
 
-By starting the application without any parameters and you will get a
-description of the expected file formats and optional parameters.
+For a COLMAP reconstruction, pass the actual sparse model directory and
+the root directory containing the images named by that model:
+
+```sh
+mkdir -p output
+texrecon --colmap_sparse=sparse/0 --data_term=area --outlier_removal=gauss_clamping \
+    --no_intermediate_results images mesh.ply output/model
+```
+
+The reader accepts `cameras.bin` plus `images.bin`, or their native text
+counterparts, and prefers the binary pair when both formats are present.
+Only registered images are used. Relative filenames may contain subdirectories.
+The supplied 8-bit PNG/JPEG images must match their camera dimensions and
+calibration. Undistorted images should use the matching undistorted sparse
+model. Pinhole RGB images are read directly. For distorted images the reader
+resamples to a temporary pinhole image with the same dimensions, focal lengths
+and principal point. A single pinhole view covers the forward field of view.
+
+Supported COLMAP camera models include `SIMPLE_PINHOLE`, `PINHOLE`,
+`SIMPLE_RADIAL`, `RADIAL`, `OPENCV`, `FULL_OPENCV`, `FOV`,
+`SIMPLE_FISHEYE`, `FISHEYE`, `SIMPLE_RADIAL_FISHEYE`, `RADIAL_FISHEYE`,
+`OPENCV_FISHEYE` and `THIN_PRISM_FISHEYE`. Other model IDs produce an error.
+The COLMAP model's sparse 3D points are optional. When reusing a labeling
+file with `-L`, the prepared mesh and registered views must match. COLMAP
+views are indexed in relative filename order.
+
+The existing scene inputs use the same three positional arguments. To read
+paired images and `.cam` files, an NVM bundle, or an MVE scene, omit
+`--colmap_sparse` and pass the scene descriptor in place of `images`.
+
+#### Texture layout and unseen surfaces
+
+By default, `texrecon` unwraps the mesh with xatlas, bakes seam-leveled
+photographic colours, and fills all unseen regions (including small holes)
+from their shared mesh edges with photo-textured faces. Large fill regions
+use **one quarter of the photo regions' linear texel density**. Small anchored
+regions may stay at photo density to avoid an extra UV seam. Components with
+no photo boundary use `--xatlas_fill_color=128,128,128` by default.
+
+- `--xatlas_resolution=4096` sets the square page size. With automatic
+  density, `--xatlas_max_pages=1` fits the result on one page by default.
+- A positive `--xatlas_texels_per_unit` fixes photo density and allows as
+  many pages as needed. Use this to compare texture budgets at the same density.
+- `--xatlas_fill_scale=0.25` sets relative fill density. Zero disables the
+  surface fill. `--keep_unseen_faces` retains unseen faces on a shared plain
+  swatch when filling is disabled.
+- `--uv_layout=projection` selects the photographic patch layout. In this
+  mode unseen faces are omitted unless `--keep_unseen_faces` is passed.
+- For large connected meshes, `--xatlas_group_faces=32768` partitions faces
+  spatially before charting. Groups can be processed in parallel and their
+  boundaries introduce extra UV seams.
+
+Poisson editing still levels seams between photographs. The old
+`--skip_hole_filling` option is accepted for compatibility and can be omitted.
 
 
 Troubleshooting
@@ -79,7 +130,9 @@ assertions. However, these assertions could give valuable insight in failure cas
 License, Patents and Citing
 --------------------------------------------------------------------------------
 Our software is licensed under the BSD 3-Clause license, for more details see
-the LICENSE.txt file.
+the LICENSE.txt file. The bundled xatlas sources are based on jpcy/xatlas
+revision `f700c77` and carry the notices in their source and
+[license](third_party/xatlas/LICENSE).
 
 If you use our texturing code for research purposes, please cite our paper:
 ```

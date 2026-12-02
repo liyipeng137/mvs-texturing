@@ -9,6 +9,8 @@
 
 #include "arguments.h"
 #include "util/file_system.h"
+#include <cmath>
+#include <limits>
 
 #define SKIP_GLOBAL_SEAM_LEVELING "skip_global_seam_leveling"
 #define SKIP_GEOMETRIC_VISIBILITY_TEST "skip_geometric_visibility_test"
@@ -27,6 +29,7 @@ Arguments parse_args(int argc, char **argv) {
     args.set_helptext_indent(34);
     args.set_description("Textures a mesh given images in form of a 3D scene.");
     args.set_usage("Usage: " + std::string(argv[0]) + " [options] IN_SCENE IN_MESH OUT_PREFIX"
+        "\n       " + std::string(argv[0]) + " --colmap_sparse=MODEL_DIR [options] IMAGES_DIR IN_MESH OUT_PREFIX"
         "\n\nIN_SCENE := (SCENE_FOLDER | BUNDLE_FILE | MVE_SCENE::EMBEDDING)"
         "\n\nSCENE_FOLDER:"
         "\nWithin a scene folder a .cam file has to be given for each image."
@@ -53,6 +56,8 @@ Arguments parse_args(int argc, char **argv) {
         "\n");
     args.add_option('D',"data_cost_file", true,
         "Skip calculation of data costs and use the ones provided in the given file");
+    args.add_option('\0', "colmap_sparse", true,
+        "COLMAP sparse model directory (cameras/images .bin or .txt). The first positional argument is the image root");
     args.add_option('L',"labeling_file", true,
         "Skip view selection and use the labeling provided in the given file");
     args.add_option('d',"data_term", true,
@@ -80,7 +85,7 @@ Arguments parse_args(int argc, char **argv) {
     args.add_option('\0', SKIP_LOCAL_SEAM_LEVELING, false,
         "Skip local seam leveling (Poisson editing) [false]");
     args.add_option('\0', SKIP_HOLE_FILLING, false,
-        "Skip hole filling [false]");
+        "Compatibility with older commands. All unseen faces already use the surface fill in xatlas mode");
     args.add_option('\0', KEEP_UNSEEN_FACES, false,
         "Keep unseen faces [false]");
     args.add_option('\0', WRITE_TIMINGS, false,
@@ -89,6 +94,20 @@ Arguments parse_args(int argc, char **argv) {
         "Do not write out intermediate results");
     args.add_option('\0', NUM_THREADS, true,
         "How many threads to use. Set 1 for determinism.");
+    args.add_option('\0', "uv_layout", true,
+        "Texture coordinates: {projection, xatlas} [xatlas]");
+    args.add_option('\0', "xatlas_resolution", true,
+        "Width and height of each xatlas texture in pixels, at least 16 [4096]");
+    args.add_option('\0', "xatlas_texels_per_unit", true,
+        "Texels per mesh unit. Zero fits the page budget automatically [0]");
+    args.add_option('\0', "xatlas_max_pages", true,
+        "Maximum pages for automatic density [1]");
+    args.add_option('\0', "xatlas_group_faces", true,
+        "Limit faces per spatial group for parallel chart generation. Group boundaries add UV seams [0 = off]");
+    args.add_option('\0', "xatlas_fill_scale", true,
+        "Unseen surface fill density relative to photo density [0.25]. Zero disables surface fill");
+    args.add_option('\0', "xatlas_fill_color", true,
+        "RGB for unseen components without a photo boundary, with xatlas_fill_scale [128,128,128]");
     args.parse(argc, argv);
 
     Arguments conf;
@@ -105,6 +124,8 @@ Arguments parse_args(int argc, char **argv) {
     conf.write_view_selection_model = false;
 
     conf.num_threads = -1;
+    bool fill_color_given = false;
+    bool fill_scale_given = false;
 
     /* Handle optional arguments. */
     for (util::ArgResult const* i = args.next_option();
@@ -139,7 +160,11 @@ Arguments parse_args(int argc, char **argv) {
             } else if (i->opt->lopt == SKIP_LOCAL_SEAM_LEVELING) {
                 conf.settings.local_seam_leveling = false;
             } else if (i->opt->lopt == SKIP_HOLE_FILLING) {
-                conf.settings.hole_filling = false;
+                // Older scripts explicitly skipped the former small-hole solver.
+                continue;
+            } else if (i->opt->lopt == "colmap_sparse") {
+                if (i->arg.empty()) throw std::invalid_argument("colmap_sparse needs a sparse model directory");
+                conf.colmap_sparse = i->arg;
             } else if (i->opt->lopt == KEEP_UNSEEN_FACES) {
                 conf.settings.keep_unseen_faces = true;
             } else if (i->opt->lopt == WRITE_TIMINGS) {
@@ -148,6 +173,52 @@ Arguments parse_args(int argc, char **argv) {
                 conf.write_intermediate_results = false;
             } else if (i->opt->lopt == NUM_THREADS) {
                 conf.num_threads = std::stoi(i->arg);
+            } else if (i->opt->lopt == "uv_layout") {
+                conf.settings.uv_layout = parse_choice<tex::UvLayout>(i->arg);
+            } else if (i->opt->lopt == "xatlas_resolution") {
+                int size = 0;
+                std::istringstream value(i->arg);
+                if (!(value >> size) || !value.eof() || size < 16 ||
+                    size > std::numeric_limits<int>::max() / 3 / size) {
+                    throw std::invalid_argument("Invalid xatlas_resolution for an RGB texture");
+                }
+                conf.settings.xatlas_resolution = static_cast<unsigned int>(size);
+            } else if (i->opt->lopt == "xatlas_texels_per_unit") {
+                float density;
+                std::istringstream value(i->arg);
+                if (!(value >> density) || !value.eof() || !std::isfinite(density) || density < 0.0f) {
+                    throw std::invalid_argument("xatlas_texels_per_unit must be a finite non-negative number");
+                }
+                conf.settings.xatlas_texels_per_unit = density;
+            } else if (i->opt->lopt == "xatlas_max_pages") {
+                int pages;
+                std::istringstream value(i->arg);
+                if (!(value >> pages) || !value.eof() || pages < 1)
+                    throw std::invalid_argument("xatlas_max_pages must be a positive integer");
+                conf.settings.xatlas_max_pages = static_cast<unsigned int>(pages);
+            } else if (i->opt->lopt == "xatlas_group_faces") {
+                int faces;
+                std::istringstream value(i->arg);
+                if (!(value >> faces) || !value.eof() || faces < 0)
+                    throw std::invalid_argument("xatlas_group_faces must be a non-negative integer");
+                conf.settings.xatlas_group_faces = static_cast<unsigned int>(faces);
+            } else if (i->opt->lopt == "xatlas_fill_scale") {
+                float scale;
+                std::istringstream value(i->arg);
+                if (!(value >> scale) || !value.eof() || !(scale >= 0.0f && scale <= 1.0f))
+                    throw std::invalid_argument("xatlas_fill_scale must be between zero and one");
+                conf.settings.xatlas_fill_scale = scale;
+                fill_scale_given = true;
+            } else if (i->opt->lopt == "xatlas_fill_color") {
+                auto & rgb = conf.settings.xatlas_fill_color;
+                char comma1, comma2;
+                std::istringstream value(i->arg);
+                if (!(value >> rgb[0] >> comma1 >> rgb[1] >> comma2 >> rgb[2]) ||
+                    !value.eof() || comma1 != ',' || comma2 != ',' ||
+                    rgb[0] < 0 || rgb[0] > 255 || rgb[1] < 0 || rgb[1] > 255 ||
+                    rgb[2] < 0 || rgb[2] > 255)
+                    throw std::invalid_argument("xatlas_fill_color must have the form R,G,B with values from 0 to 255");
+                fill_color_given = true;
             } else {
                 throw std::invalid_argument("Invalid long option");
             }
@@ -157,6 +228,13 @@ Arguments parse_args(int argc, char **argv) {
         }
     }
 
+    if (conf.settings.uv_layout != tex::UV_LAYOUT_XATLAS) {
+        if (fill_scale_given && conf.settings.xatlas_fill_scale > 0.0f)
+            throw std::invalid_argument("xatlas_fill_scale requires --uv_layout=xatlas");
+        conf.settings.xatlas_fill_scale = 0.0f;
+    }
+    if (fill_color_given && conf.settings.xatlas_fill_scale == 0.0f)
+        throw std::invalid_argument("xatlas_fill_color requires --xatlas_fill_scale");
     return conf;
 }
 
@@ -180,5 +258,19 @@ Arguments::to_string(){
         << "Apply global seam leveling: \t" << bool_to_string(settings.global_seam_leveling) << std::endl
         << "Apply local seam leveling: \t" << bool_to_string(settings.local_seam_leveling) << std::endl;
 
+    if (!colmap_sparse.empty()) out << "COLMAP sparse model: " << colmap_sparse << '\n';
+    out << "UV layout: " << choice_string<tex::UvLayout>(settings.uv_layout) << '\n';
+    if (settings.uv_layout == tex::UV_LAYOUT_XATLAS) {
+        out << "Atlas resolution: " << settings.xatlas_resolution << '\n'
+            << "Texels per mesh unit (0 = automatic): " << settings.xatlas_texels_per_unit << '\n';
+        if (settings.xatlas_texels_per_unit == 0.0f)
+            out << "Maximum atlas pages: " << settings.xatlas_max_pages << '\n';
+        out << "Maximum faces per spatial group (0 = off): " << settings.xatlas_group_faces << '\n';
+        if (settings.xatlas_fill_scale > 0.0f) {
+            auto const & rgb = settings.xatlas_fill_color;
+            out << "Unseen fill density relative to photo density: " << settings.xatlas_fill_scale << '\n'
+                << "Unanchored fill RGB: " << rgb[0] << ',' << rgb[1] << ',' << rgb[2] << '\n';
+        }
+    }
     return out.str();
 }

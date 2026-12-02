@@ -9,6 +9,7 @@
 
 #include <set>
 #include <map>
+#include <utility>
 
 #include <util/file_system.h>
 #include <mve/image_tools.h>
@@ -22,6 +23,17 @@ TextureAtlas::TextureAtlas(unsigned int size) :
     bin = RectangularBin::create(size, size);
     image = mve::ByteImage::create(size, size, 3);
     validity_mask = mve::ByteImage::create(size, size, 1);
+}
+
+TextureAtlas::TextureAtlas(mve::ByteImage::Ptr baked, Faces && faces, Texcoords && texcoords)
+    : size(baked->width()), padding(0), finalized(true), faces(std::move(faces)),
+      texcoords(std::move(texcoords)), image(baked) {
+    merge_texcoords();
+}
+
+TextureAtlas::Ptr
+TextureAtlas::create_baked(mve::ByteImage::Ptr baked, Faces && faces, Texcoords && texcoords) {
+    return Ptr(new TextureAtlas(baked, std::move(faces), std::move(texcoords)));
 }
 
 /**

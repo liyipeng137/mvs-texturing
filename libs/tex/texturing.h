@@ -109,6 +109,12 @@ void
 generate_texture_atlases(TexturePatches * texture_patches,
     Settings const & settings, TextureAtlases * texture_atlases);
 
+/** Unwrap mesh geometry and bake the seam-leveled source patches into the new UVs. */
+void
+generate_xatlas_texture_atlases(mve::TriangleMesh::ConstPtr mesh,
+    TexturePatches * texture_patches, Settings const & settings,
+    TextureAtlases * texture_atlases, bool view_selection_model = false);
+
 /**
   * Builds up an model for the mesh by constructing materials and
   * texture atlases form the texture_patches

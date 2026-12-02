@@ -21,6 +21,7 @@
 #include "tex/util.h"
 #include "tex/timer.h"
 #include "tex/debug.h"
+#include "tex/colmap_views.h"
 #include "tex/texturing.h"
 #include "tex/progress_counter.h"
 
@@ -49,15 +50,17 @@ int main(int argc, char **argv) {
     }
 
     std::string const tmp_dir = util::fs::join_path(out_dir, "tmp");
-    if (!util::fs::dir_exists(tmp_dir.c_str())) {
-        util::fs::mkdir(tmp_dir.c_str());
-    } else {
-        std::cerr
-            << "Temporary directory \"tmp\" exists within the destination directory.\n"
-            << "Cannot continue since this directory would be delete in the end.\n"
-            << std::endl;
-        std::exit(EXIT_FAILURE);
+    if (!util::fs::mkdir(tmp_dir.c_str())) {
+        std::cerr << "Could not create temporary directory " << tmp_dir
+                  << ". Use a writable output directory without an existing tmp." << std::endl;
+        return EXIT_FAILURE;
     }
+    auto remove_tmp_dir = [&tmp_dir]() {
+        for (util::fs::File const & file : util::fs::Directory(tmp_dir)) {
+            util::fs::unlink(util::fs::join_path(file.path, file.name).c_str());
+        }
+        util::fs::rmdir(tmp_dir.c_str());
+    };
 
     // Set the number of threads to use.
     tbb::task_arena arena(conf.num_threads > 0 ? conf.num_threads : tbb::this_task_arena::max_concurrency());
@@ -73,14 +76,25 @@ int main(int argc, char **argv) {
         mesh = mve::geom::load_ply_mesh(conf.in_mesh);
     } catch (std::exception& e) {
         std::cerr << "\tCould not load mesh: " << e.what() << std::endl;
-        std::exit(EXIT_FAILURE);
+        remove_tmp_dir();
+        return EXIT_FAILURE;
     }
     mve::MeshInfo mesh_info(mesh);
     tex::prepare_mesh(&mesh_info, mesh);
 
     std::cout << "Generating texture views: " << std::endl;
     tex::TextureViews texture_views;
-    tex::generate_texture_views(conf.in_scene, &texture_views, tmp_dir);
+    try {
+        if (conf.colmap_sparse.empty()) {
+            tex::generate_texture_views(conf.in_scene, &texture_views, tmp_dir);
+        } else {
+            tex::generate_colmap_texture_views(conf.colmap_sparse, conf.in_scene, tmp_dir, &texture_views);
+        }
+    } catch (std::exception const & error) {
+        std::cerr << "Could not load texture views: " << error.what() << std::endl;
+        remove_tmp_dir();
+        return EXIT_FAILURE;
+    }
 
     write_string_to_file(conf.out_prefix + ".conf", conf.to_string());
     timer.measure("Loading");
@@ -158,6 +172,20 @@ int main(int argc, char **argv) {
     }
 
     tex::TextureAtlases texture_atlases;
+    auto generate_atlases = [&](tex::TexturePatches & patches, bool view_selection_model) {
+        if (conf.settings.uv_layout == tex::UV_LAYOUT_XATLAS) {
+            try {
+                tex::generate_xatlas_texture_atlases(mesh, &patches, conf.settings, &texture_atlases,
+                    view_selection_model);
+            } catch (std::exception const & error) {
+                std::cerr << "Could not bake xatlas textures: " << error.what() << std::endl;
+                remove_tmp_dir();
+                std::exit(EXIT_FAILURE);
+            }
+        } else {
+            tex::generate_texture_atlases(&patches, conf.settings, &texture_atlases);
+        }
+    };
     {
         /* Create texture patches and adjust them. */
         tex::TexturePatches texture_patches;
@@ -191,7 +219,7 @@ int main(int argc, char **argv) {
 
         /* Generate texture atlases. */
         std::cout << "Generating texture atlases:" << std::endl;
-        tex::generate_texture_atlases(&texture_patches, conf.settings, &texture_atlases);
+        generate_atlases(texture_patches, false);
     }
 
     /* Create and write out obj model. */
@@ -222,7 +250,7 @@ int main(int argc, char **argv) {
             tex::VertexProjectionInfos vertex_projection_infos; // Will only be written
             tex::generate_texture_patches(graph, mesh, mesh_info, &texture_views,
                 conf.settings, &vertex_projection_infos, &texture_patches);
-            tex::generate_texture_atlases(&texture_patches, conf.settings, &texture_atlases);
+            generate_atlases(texture_patches, true);
         }
 
         std::cout << "Building debug objmodel:" << std::endl;
@@ -236,10 +264,7 @@ int main(int argc, char **argv) {
     }
 
     /* Remove temporary files. */
-    for (util::fs::File const & file : util::fs::Directory(tmp_dir)) {
-        util::fs::unlink(util::fs::join_path(file.path, file.name).c_str());
-    }
-    util::fs::rmdir(tmp_dir.c_str());
+    remove_tmp_dir();
 
     return EXIT_SUCCESS;
 }

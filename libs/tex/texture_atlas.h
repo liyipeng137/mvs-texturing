@@ -49,11 +49,14 @@ class TextureAtlas {
 
         void apply_edge_padding(void);
         void merge_texcoords(void);
+        TextureAtlas(mve::ByteImage::Ptr baked, Faces && faces, Texcoords && texcoords);
 
     public:
         TextureAtlas(unsigned int size);
 
         static TextureAtlas::Ptr create(unsigned int size);
+        static TextureAtlas::Ptr create_baked(mve::ByteImage::Ptr baked, Faces && faces,
+            Texcoords && texcoords);
 
         Faces const & get_faces(void) const;
         TexcoordIds const & get_texcoord_ids(void) const;

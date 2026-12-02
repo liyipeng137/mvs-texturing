@@ -256,6 +256,8 @@ global_seam_leveling(UniGraph const & graph, mve::TriangleMesh::ConstPtr mesh,
     std::cout << "\tCalculating adjustments:"<< std::endl;
     #pragma omp parallel for
     for (std::size_t channel = 0; channel < 3; ++channel) {
+        // An entirely unseen mesh has no photo colours to adjust.
+        if (x_rows == 0) continue;
         /* Prepare solver. */
         Eigen::ConjugateGradient<SpMat, Eigen::Lower> cg;
         cg.setMaxIterations(1000);

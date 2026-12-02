@@ -10,6 +10,7 @@
 #ifndef TEX_SETTINGS_HEADER
 #define TEX_SETTINGS_HEADER
 
+#include <array>
 #include <sstream>
 #include <vector>
 #include <string>
@@ -79,6 +80,11 @@ enum ToneMapping {
     TONE_MAPPING_GAMMA = 1
 };
 
+enum UvLayout {
+    UV_LAYOUT_PROJECTION = 0,
+    UV_LAYOUT_XATLAS = 1
+};
+
 struct Settings {
     bool verbose = false;
 
@@ -86,12 +92,18 @@ struct Settings {
     SmoothnessTerm smoothness_term = SMOOTHNESS_TERM_POTTS;
     OutlierRemoval outlier_removal = OUTLIER_REMOVAL_NONE;
     ToneMapping tone_mapping = TONE_MAPPING_NONE;
-
     bool geometric_visibility_test = true;
     bool global_seam_leveling = true;
     bool local_seam_leveling = true;
-    bool hole_filling = true;
     bool keep_unseen_faces = false;
+
+    UvLayout uv_layout = UV_LAYOUT_XATLAS;
+    unsigned int xatlas_resolution = 4096;
+    unsigned int xatlas_max_pages = 1;
+    unsigned int xatlas_group_faces = 0;
+    float xatlas_texels_per_unit = 0.0f;
+    float xatlas_fill_scale = 0.25f;
+    std::array<int, 3> xatlas_fill_color{{128, 128, 128}};
 };
 
 TEX_NAMESPACE_END
@@ -114,6 +126,11 @@ const std::vector<std::string> choice_strings<tex::OutlierRemoval>() {
 template <> inline
 const std::vector<std::string> choice_strings<tex::ToneMapping>() {
     return {"none", "gamma"};
+}
+
+template <> inline
+const std::vector<std::string> choice_strings<tex::UvLayout>() {
+    return {"projection", "xatlas"};
 }
 
 #endif /* TEX_SETTINGS_HEADER */

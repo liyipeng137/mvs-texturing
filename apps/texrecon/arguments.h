@@ -16,6 +16,7 @@
 /** Struct containing the commandline arguments at runtime. */
 struct Arguments {
     std::string in_scene;
+    std::string colmap_sparse;
     std::string in_mesh;
     std::string out_prefix;
 

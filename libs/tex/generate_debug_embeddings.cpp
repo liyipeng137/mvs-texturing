@@ -8,6 +8,7 @@
  */
 
 #include <math/vector.h>
+#include <util/strings.h>
 
 #include "debug.h"
 
@@ -90,16 +91,12 @@ generate_debug_embeddings(std::vector<TextureView> * texture_views) {
         mve::ByteImage::Ptr image = mve::ByteImage::create(texture_view->get_width(), texture_view->get_height(), 3);
         image->fill_color(*color);
 
-        for(int ox=0; ox < image->width() - 13; ox += 13) {
+        std::string const digits = util::string::get_filled(texture_view->get_id(), 3);
+        int const step = 4 * static_cast<int>(digits.size()) + 1;
+        for(int ox=0; ox < image->width() - step; ox += step) {
             for(int oy=0; oy < image->height() - 6; oy += 6) {
-                std::size_t id = texture_view->get_id();
-                int d0 = id / 100;
-                int d1 = (id % 100) / 10;
-                int d2 = id % 10;
-
-                print_number(image, ox, oy, d0, font_color);
-                print_number(image, ox + 4, oy, d1, font_color);
-                print_number(image, ox + 8, oy, d2, font_color);
+                for (std::size_t d = 0; d < digits.size(); ++d)
+                    print_number(image, ox + 4 * static_cast<int>(d), oy, digits[d] - '0', font_color);
             }
         }
 
