@@ -20,7 +20,6 @@ public:
     struct Face {
         std::size_t vertex_ids[3];
         std::size_t texcoord_ids[3];
-        std::size_t normal_ids[3];
     };
 
     struct Group {
@@ -30,13 +29,11 @@ public:
 
     typedef std::vector<math::Vec3f> Vertices;
     typedef std::vector<math::Vec2f> TexCoords;
-    typedef std::vector<math::Vec3f> Normals;
     typedef std::vector<Group> Groups;
 
 private:
     Vertices vertices;
     TexCoords texcoords;
-    Normals normals;
     Groups groups;
     MaterialLib material_lib;
 
@@ -47,7 +44,6 @@ public:
     MaterialLib & get_material_lib(void);
     Vertices & get_vertices(void);
     TexCoords & get_texcoords(void);
-    Normals & get_normals(void);
     Groups & get_groups(void);
 
     static void save(ObjModel const & model, std::string const & prefix);
@@ -69,12 +65,6 @@ inline
 ObjModel::TexCoords &
 ObjModel::get_texcoords(void) {
     return texcoords;
-}
-
-inline
-ObjModel::Normals &
-ObjModel::get_normals(void) {
-    return normals;
 }
 
 inline

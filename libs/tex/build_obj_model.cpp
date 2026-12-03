@@ -20,13 +20,10 @@ build_model(mve::TriangleMesh::ConstPtr mesh,
     std::vector<TextureAtlas::Ptr> const & texture_atlases, ObjModel * obj_model)  {
 
     mve::TriangleMesh::VertexList const & mesh_vertices = mesh->get_vertices();
-    mve::TriangleMesh::NormalList const & mesh_normals = mesh->get_vertex_normals();
     mve::TriangleMesh::FaceList const & mesh_faces = mesh->get_faces();
 
     ObjModel::Vertices & vertices = obj_model->get_vertices();
     vertices.insert(vertices.begin(), mesh_vertices.begin(), mesh_vertices.end());
-    ObjModel::Normals & normals = obj_model->get_normals();
-    normals.insert(normals.begin(), mesh_normals.begin(), mesh_normals.end());
     ObjModel::TexCoords & texcoords = obj_model->get_texcoords();
 
     ObjModel::Groups & groups = obj_model->get_groups();
@@ -61,7 +58,6 @@ build_model(mve::TriangleMesh::ConstPtr mesh,
                 mesh_faces[mesh_face_pos + 1],
                 mesh_faces[mesh_face_pos + 2]
             };
-            std::size_t * normal_ids = vertex_ids;
 
             std::size_t texcoord_ids[] = {
                 texcoord_id_offset + atlas_texcoord_ids[i * 3],
@@ -73,10 +69,9 @@ build_model(mve::TriangleMesh::ConstPtr mesh,
             ObjModel::Face & face = group.faces.back();
             std::copy(vertex_ids, vertex_ids + 3, face.vertex_ids);
             std::copy(texcoord_ids, texcoord_ids + 3, face.texcoord_ids);
-            std::copy(normal_ids, normal_ids + 3, face.normal_ids);
         }
     }
-    //TODO remove unreferenced vertices/normals.
+    //TODO remove unreferenced vertices.
 }
 
 TEX_NAMESPACE_END

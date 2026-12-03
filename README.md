@@ -60,6 +60,7 @@ Execution
 The inputs are registered photographs and a triangle PLY in the same world
 coordinate system. Create the output directory and pass an output prefix
 without an extension. The result is an OBJ, an MTL and one or more PNG maps.
+The OBJ uses `s off` and vertex/UV face indices (`v/vt`) so Blender imports it with flat shading.
 
 For a COLMAP reconstruction, pass the actual sparse model directory and
 the root directory containing the images named by that model:
