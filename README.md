@@ -1,15 +1,59 @@
 MVS-Texturing
 --------------------------------------------------------------------------------
 
-Welcome to our project that textures 3D reconstructions from images.
-This project focuses on 3D reconstructions generated using structure from
-motion and multi-view stereo techniques, however, it is not limited to this
-setting.
+This fork of [MVS-Texturing](https://github.com/nmoehrle/mvs-texturing) textures
+triangle meshes from registered photographs. It keeps the original view selection
+and seam leveling from [Let There Be Color! (ECCV 2014)](https://download.mmag.hrz.tu-darmstadt.de/media/FB20/GCC/paper/Waechter-2014-LTB.pdf).
 
-The algorithm was published in Sept. 2014 on the
-*European Conference on Computer Vision* in 
-[Let There Be Color! Large-Scale Texturing of 3D Reconstructions](https://download.mmag.hrz.tu-darmstadt.de/media/FB20/GCC/paper/Waechter-2014-LTB.pdf)
-see publication details below.
+### What this fork adds
+
+- **Direct COLMAP input.** Read camera poses and intrinsics from a binary or
+  text sparse model and load the registered images by relative filename.
+  Supported distorted images are undistorted during loading.
+- **Geometry-based UVs and atlas controls.** The default layout uses
+  [xatlas](https://github.com/jpcy/xatlas) to unwrap the mesh and bake the
+  seam-leveled photo patches. The CLI controls texture size and supports
+  either a page limit or a fixed texel density.
+- **Surface fill for unseen faces.** Small holes and larger unseen regions
+  take colour from adjacent photo-textured faces along shared mesh edges.
+  Large fill regions use one quarter of the photo regions' linear texel
+  density by default. Isolated components use a configurable fallback colour.
+- **Flat-shaded OBJ export.** The exporter writes `s off` and `v/vt` face
+  indices, so Blender imports the textured mesh with flat shading.
+
+### COLMAP examples
+
+Run these from a dataset directory containing `sparse/0/`, `images/` and
+`mesh.ply`. The mesh must share the COLMAP coordinate system. The commands
+assume `texrecon` is on your PATH.
+
+**1. Limit output to one texture.** With automatic density (`0`), the packer
+can reduce texel density to fit the UV islands on one page.
+
+```sh
+mkdir -p output/single
+texrecon --colmap_sparse=sparse/0 --xatlas_resolution=4096 \
+    --xatlas_max_pages=1 --xatlas_texels_per_unit=0 \
+    --data_term=area --outlier_removal=gauss_clamping --no_intermediate_results \
+    images mesh.ply output/single/model
+```
+
+**2. Allow as many textures as needed.** A positive `--xatlas_texels_per_unit`
+fixes the photo density and lets the packer create additional pages. The
+example uses 700 texels per mesh unit. Adjust this value to your mesh scale.
+
+```sh
+mkdir -p output/fixed-density
+texrecon --colmap_sparse=sparse/0 --xatlas_resolution=4096 \
+    --xatlas_texels_per_unit=700 \
+    --data_term=area --outlier_removal=gauss_clamping --no_intermediate_results \
+    images mesh.ply output/fixed-density/model
+```
+
+`--xatlas_resolution=N` sets the **width and height of each PNG** in pixels.
+The default is 4096 (4096 × 4096). Use
+`--xatlas_resolution=8192` for 8192 × 8192 textures. `--xatlas_max_pages`
+defaults to 1 and applies only with automatic density.
 
 Dependencies
 --------------------------------------------------------------------------------
@@ -38,7 +82,7 @@ dependencies (so there is nothing you need to do here):
 Compilation ![Build Status](https://travis-ci.org/nmoehrle/mvs-texturing.svg)
 --------------------------------------------------------------------------------
 
-1.  `git clone https://github.com/nmoehrle/mvs-texturing.git`
+1.  `git clone https://github.com/liyipeng137/mvs-texturing.git`
 2.  `cd mvs-texturing`
 3.  `mkdir build && cd build && cmake ..`
 4.  `make` (or `make -j` for parallel compilation)
@@ -60,16 +104,6 @@ Execution
 The inputs are registered photographs and a triangle PLY in the same world
 coordinate system. Create the output directory and pass an output prefix
 without an extension. The result is an OBJ, an MTL and one or more PNG maps.
-The OBJ uses `s off` and vertex/UV face indices (`v/vt`) so Blender imports it with flat shading.
-
-For a COLMAP reconstruction, pass the actual sparse model directory and
-the root directory containing the images named by that model:
-
-```sh
-mkdir -p output
-texrecon --colmap_sparse=sparse/0 --data_term=area --outlier_removal=gauss_clamping \
-    --no_intermediate_results images mesh.ply output/model
-```
 
 The reader accepts `cameras.bin` plus `images.bin`, or their native text
 counterparts, and prefers the binary pair when both formats are present.
@@ -94,17 +128,10 @@ paired images and `.cam` files, an NVM bundle, or an MVE scene, omit
 
 #### Texture layout and unseen surfaces
 
-By default, `texrecon` unwraps the mesh with xatlas, bakes seam-leveled
-photographic colours, and fills all unseen regions (including small holes)
-from their shared mesh edges with photo-textured faces. Large fill regions
-use **one quarter of the photo regions' linear texel density**. Small anchored
-regions may stay at photo density to avoid an extra UV seam. Components with
-no photo boundary use `--xatlas_fill_color=128,128,128` by default.
+Small unseen regions that touch a photo-textured face may stay at photo
+density to avoid an extra UV seam. Components with no photo boundary use
+`--xatlas_fill_color=128,128,128` by default.
 
-- `--xatlas_resolution=4096` sets the square page size. With automatic
-  density, `--xatlas_max_pages=1` fits the result on one page by default.
-- A positive `--xatlas_texels_per_unit` fixes photo density and allows as
-  many pages as needed. Use this to compare texture budgets at the same density.
 - `--xatlas_fill_scale=0.25` sets relative fill density. Zero disables the
   surface fill. `--keep_unseen_faces` retains unseen faces on a shared plain
   swatch when filling is disabled.
